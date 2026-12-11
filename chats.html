@@ -1878,6 +1878,63 @@
             border-radius: 0 0 20px 20px;
         }
 
+        /* Ответ: превью и поле — одна капсула, боковые кнопки остаются внизу. */
+        .message-input-row:has(.vg-reply-composing) { align-items: flex-end; }
+        .message-input-wrapper.vg-reply-composing { flex-wrap: wrap; column-gap: 8px; row-gap: 0; border-radius: 22px; }
+        @media (prefers-color-scheme: dark) {
+            .message-input-wrapper.vg-reply-composing,
+            .message-input-wrapper.vg-reply-composing:focus-within {
+                background: rgba(33,32,39,.96); border-color: rgba(255,255,255,.13);
+                box-shadow: 0 2px 12px rgba(0,0,0,.24); transform: translateZ(0);
+            }
+            .vg-reply-composing .message-input { color: #f5f5f5; }
+            .vg-reply-composing .message-input::placeholder { color: rgba(255,255,255,.55); }
+        }
+        .vg-reply-composer {
+            flex: 0 0 100%; min-width: 0; display: grid; grid-template-rows: 0fr;
+            opacity: 0; transition: grid-template-rows 220ms cubic-bezier(.2,.75,.25,1), opacity 160ms ease;
+        }
+        .vg-reply-composer.is-open { grid-template-rows: 1fr; opacity: 1; }
+        .vg-reply-clip { min-height: 0; overflow: hidden; }
+        .vg-reply-preview { display: flex; align-items: center; gap: 6px; padding: 2px 0 7px; }
+        .vg-reply-lines, .vg-reply-quote {
+            min-width: 0; border-inline-start: 2px solid currentColor;
+            padding: 3px 7px; text-align: start; color: #437cff; font-family: inherit;
+        }
+        .vg-reply-lines { flex: 1; }
+        .vg-reply-author, .vg-reply-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.27; }
+        .vg-reply-author { font-size: 12px; font-weight: 650; }
+        .vg-reply-text { color: var(--telegram-text, #202124); font-size: 13px; }
+        .vg-reply-cancel {
+            flex: 0 0 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent;
+            color: var(--telegram-hint, #727781); font-size: 17px; cursor: pointer;
+        }
+        .vg-reply-cancel:active { transform: scale(.88); }
+        .message > .vg-reply-quote {
+            box-sizing: border-box; display: block; align-self: stretch; width: 100%;
+            max-width: min(100%, 280px); min-width: 0; margin: 1px 0 4px; border: 0;
+            border-inline-start: 2px solid currentColor; border-radius: 4px;
+            background: rgba(67,124,255,.12); cursor: pointer;
+        }
+        .message-outgoing > .vg-reply-quote { background: rgba(255,255,255,.15); color: #fff; }
+        .message-outgoing > .vg-reply-quote .vg-reply-text { color: inherit; }
+        .message-with-image > .vg-reply-quote { flex-basis: calc(100% - 14px); width: auto; margin: 5px 7px; }
+        .wallpaper-light-text .vg-reply-composer .vg-reply-text { color: #fff; }
+        .message.vg-reply-highlight { animation: vgReplyHighlight 930ms ease-out; }
+        @keyframes vgReplyHighlight { 18%, 44% { filter: brightness(1.25); box-shadow: 0 0 0 2px rgba(67,124,255,.58); } }
+        .message.vg-reply-swipe-return { transition: translate 230ms cubic-bezier(.18,.9,.25,1.15); }
+        .vg-reply-swipe-indicator {
+            position: fixed; z-index: 101; pointer-events: none; width: 30px; height: 30px;
+            display: grid; place-items: center; border-radius: 50%; color: #fff;
+            background: rgba(24,26,35,.7); opacity: 0; transform: translateY(-50%) scale(.45);
+            transition: opacity 120ms ease, transform 150ms cubic-bezier(.2,.75,.3,1.25);
+        }
+        .vg-reply-swipe-indicator.is-ready { opacity: 1; transform: translateY(-50%) scale(1); }
+        @media (prefers-reduced-motion: reduce) {
+            .vg-reply-composer, .message.vg-reply-swipe-return, .vg-reply-swipe-indicator { transition: none; }
+            .message.vg-reply-highlight { animation: none; outline: 2px solid #437cff; }
+        }
+
         /* ===== Панель редактирования сообщения над полем ввода ===== */
         .edit-message-bar {
             display: flex;
@@ -10414,6 +10471,7 @@ function getActiveElements() {
             let localPreviewUrl = null;
             const tempMessageId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
             let actualChatId = currentChat.id;
+            const reply = vgTakeReply(actualChatId);
             
             try {
                 localPreviewUrl = URL.createObjectURL(file);
@@ -10426,7 +10484,8 @@ function getActiveElements() {
                     is_read: false,
                     is_me: true,
                     is_image: true,
-                    is_uploading: true
+                    is_uploading: true,
+                    ...reply
                 };
                 
                 currentMessages = [...currentMessages, tempMessage];
@@ -10482,6 +10541,7 @@ function getActiveElements() {
                 formData.append('sender_id', userData.platform_user_id);
                 formData.append('image', uploadFile, uploadFile.name || 'photo.jpg');
                 if (caption) formData.append('caption', caption);
+                if (reply.reply_to_message_id != null) formData.append('reply_to_message_id', reply.reply_to_message_id);
                 
                 const messageData = await vgUploadForm('/send_image_message', formData);
                 handleModerationResult(messageData.moderation);
@@ -10513,7 +10573,9 @@ function getActiveElements() {
                     return;
                 }
 
+                vgRememberReply(actualChatId, messageData.message_id, reply);
                 const newMessage = {
+                    ...reply,
                     id: messageData.message_id,
                     sender_id: userData.platform_user_id,
                     content: messageData.image_url,
@@ -10613,6 +10675,7 @@ function getActiveElements() {
             const tempGroupId = `temp_group_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
             let tempMessages = [];
             let actualChatId = currentChat.id;
+            const reply = vgTakeReply(actualChatId);
 
             try {
                 tempMessages = files.map((file, idx) => {
@@ -10628,7 +10691,8 @@ function getActiveElements() {
                         is_me: true,
                         is_image: true,
                         is_uploading: true,
-                        media_group_id: tempGroupId
+                        media_group_id: tempGroupId,
+                        ...reply
                     };
                 });
 
@@ -10681,6 +10745,7 @@ function getActiveElements() {
                 formData.append('chat_id', actualChatId);
                 formData.append('sender_id', userData.platform_user_id);
                 if (caption) formData.append('caption', caption);
+                if (reply.reply_to_message_id != null) formData.append('reply_to_message_id', reply.reply_to_message_id);
                 uploadFiles.forEach(file => formData.append('images', file, file.name || 'photo.jpg'));
 
                 const messageData = await vgUploadForm('/send_media_group', formData);
@@ -10693,6 +10758,7 @@ function getActiveElements() {
                 const stillInChat = !!currentChat && String(currentChat.id) === String(actualChatId);
 
                 const newMessages = messageData.messages.map((m) => ({
+                    ...reply,
                     id: m.message_id,
                     sender_id: userData.platform_user_id,
                     content: m.image_url,
@@ -10704,6 +10770,7 @@ function getActiveElements() {
                     media_group_id: messageData.media_group_id
                 }));
 
+                newMessages.forEach(m => vgRememberReply(actualChatId, m.id, reply));
                 localPreviewUrls.forEach(url => URL.revokeObjectURL(url));
                 localPreviewUrls.length = 0;
 
@@ -11598,7 +11665,171 @@ function getActiveElements() {
             showQuickReactionBurst(messageElement, QUICK_REACTION_EMOJI);
         }
 
+        // ===== Ответ на сообщение =====
+        let vgReplyDraft = null;
+        const vgReplyArrow = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 9 .01-5L3 11l7 7v-5c4.9 0 8 1.4 11 5-1-5.4-3.8-9-11-9Z"/></svg>';
+
+        function vgCanReply(message) {
+            if (!currentChat || currentChat.is_temp || message.id == null || isTempMessageId(message.id) || message.is_uploading) return false;
+            if (vgIsGroupSystemMessage(message) || message.action_type === 'login_alert') return false;
+            const { messageInputContainer } = getActiveElements();
+            return !!messageInputContainer && !messageInputContainer.closest('.vg-bot-chat');
+        }
+
+        function vgReplySummary(message) {
+            const sender = message.is_me ? 'Вы' : (message.sender_name ||
+                (currentChat && !currentChat.is_group ? getOtherParticipantName() : 'Собеседник'));
+            let text;
+            if (message.media_group_id) text = message.caption || 'Альбом';
+            else if (message.is_round) text = 'Видеосообщение';
+            else if (message.is_voice) text = 'Голосовое сообщение';
+            else if (message.is_file) text = message.file_name || 'Файл';
+            else if (message.is_image || (message.content && isImageUrl(message.content))) text = message.caption || 'Фотография';
+            else text = message.content || 'Сообщение';
+            return { sender, text: String(text).replace(/\s+/g, ' ').trim() };
+        }
+
+        function vgClearReply(immediate = false) {
+            vgReplyDraft = null;
+            document.querySelectorAll('.vg-reply-composer').forEach(bar => {
+                const wrapper = bar.parentElement;
+                const remove = () => {
+                    bar.remove();
+                    if (!wrapper.querySelector('.vg-reply-composer')) wrapper.classList.remove('vg-reply-composing');
+                };
+                if (immediate) return remove();
+                bar.inert = true;
+                bar.classList.remove('is-open');
+                setTimeout(remove, 230);
+            });
+        }
+
+        function vgBeginReply(message) {
+            if (!vgCanReply(message) || selectionModeActive) return;
+            const { messageInput, chatModal, messagesContainer } = getActiveElements();
+            const wrapper = messageInput && messageInput.closest('.message-input-wrapper');
+            if (!wrapper) return;
+            closeReactionPicker();
+            if (editingMessage) cancelEditMode();
+            const keepBottom = messagesContainer.scrollHeight - messagesContainer.clientHeight - messagesContainer.scrollTop < 60;
+            const previous = wrapper.querySelector('.vg-reply-composer');
+            const wasOpen = previous && previous.classList.contains('is-open');
+            vgClearReply(true);
+            vgReplyDraft = { chatId: String(currentChat.id), id: message.id };
+            const { sender, text } = vgReplySummary(message);
+            const bar = document.createElement('div');
+            bar.className = 'vg-reply-composer';
+            bar.innerHTML = '<div class="vg-reply-clip"><div class="vg-reply-preview"><div class="vg-reply-lines"><span class="vg-reply-author"></span><span class="vg-reply-text"></span></div><button type="button" class="vg-reply-cancel" aria-label="Отменить ответ"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>';
+            bar.querySelector('.vg-reply-author').textContent = `В ответ ${sender}`;
+            bar.querySelector('.vg-reply-text').textContent = text;
+            const cancel = bar.querySelector('.vg-reply-cancel');
+            cancel.addEventListener('mousedown', e => e.preventDefault());
+            cancel.addEventListener('click', e => {
+                e.stopPropagation();
+                if (document.activeElement === cancel) messageInput.focus({ preventScroll: true });
+                vgClearReply();
+            });
+            wrapper.classList.add('vg-reply-composing');
+            wrapper.prepend(bar);
+            if (!wasOpen) void bar.offsetHeight;
+            bar.classList.add('is-open');
+            messageInput.focus({ preventScroll: true });
+            if (keepBottom) bar.addEventListener('transitionend', () => {
+                if (bar.isConnected && chatModal.contains(messagesContainer) && bar.classList.contains('is-open')) {
+                    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+                }
+            }, { once: true });
+        }
+
+        function vgTakeReply(chatId) {
+            if (!vgReplyDraft || vgReplyDraft.chatId !== String(chatId)) return {};
+            const id = vgReplyDraft.id;
+            vgClearReply();
+            return { reply_to_message_id: id };
+        }
+
+        function vgReplyPayload(message) {
+            return message.reply_to_message_id == null ? {} : { reply_to_message_id: message.reply_to_message_id };
+        }
+
+        // Локально храним только связь ID, без копирования текста переписки.
+        // Другие устройства получают связь только если её сохраняет API.
+        let vgReplyLinkCache;
+        function vgReplyLinks(chatId) {
+            const key = `vg-replies:${userData.platform_user_id}:${chatId}`;
+            if (vgReplyLinkCache?.key !== key) {
+                let links;
+                try { links = new Map(JSON.parse(localStorage.getItem(key) || '[]')); }
+                catch (_) { links = new Map(); }
+                vgReplyLinkCache = { key, links };
+            }
+            return vgReplyLinkCache;
+        }
+
+        function vgRememberReply(chatId, sentId, attrs) {
+            if (!userData || attrs.reply_to_message_id == null || sentId == null) return;
+            const { key, links } = vgReplyLinks(chatId);
+            links.set(String(sentId), attrs.reply_to_message_id);
+            if (links.size > 500) links.delete(links.keys().next().value);
+            try { localStorage.setItem(key, JSON.stringify([...links])); } catch (_) {}
+        }
+
+        function vgReplySourceId(message) {
+            return message.reply_to_message_id ?? message.reply_to_id ?? message.reply_to_message?.id ??
+                (message.is_me && currentChat && userData ? vgReplyLinks(currentChat.id).links.get(String(message.id)) : null);
+        }
+
+        function vgRenderReplyQuote(element, message) {
+            let replyId = vgReplySourceId(message);
+            if (replyId == null && message.media_group_id) {
+                const sibling = currentMessages.find(m => m.media_group_id === message.media_group_id && vgReplySourceId(m) != null);
+                if (sibling) replyId = vgReplySourceId(sibling);
+            }
+            if (replyId == null || replyId === false || replyId === '') return;
+            const findOriginal = () => currentMessages.find(m => String(m.id) === String(replyId));
+            const source = findOriginal() || message.reply_to_message;
+            const info = source ? vgReplySummary(source) : { sender: 'Ответ', text: 'Исходное сообщение недоступно' };
+            const quote = document.createElement('button');
+            quote.type = 'button';
+            quote.className = 'vg-reply-quote';
+            quote.innerHTML = '<span class="vg-reply-author"></span><span class="vg-reply-text"></span>';
+            quote.querySelector('.vg-reply-author').textContent = info.sender;
+            quote.querySelector('.vg-reply-text').textContent = info.text;
+            quote.addEventListener('click', e => {
+                e.stopPropagation();
+                if (selectionModeActive) return;
+                const { messagesContainer } = getActiveElements();
+                const original = messagesContainer.querySelector(`[data-message-id="${CSS.escape(String(replyId))}"]`)?.closest('.message');
+                if (!original) return;
+                original.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+                original.classList.remove('vg-reply-highlight');
+                void original.offsetWidth;
+                original.classList.add('vg-reply-highlight');
+                setTimeout(() => original.classList.remove('vg-reply-highlight'), 950);
+            });
+            const body = element.querySelector(':scope > .message-content, :scope > .vg-round, :scope > .vg-voice, :scope > .vg-file');
+            if (body) element.insertBefore(quote, body);
+            else element.prepend(quote);
+        }
+
         function attachMessageLongPress(messageElement, message) {
+            vgRenderReplyQuote(messageElement, message);
+            let swipeTouch = null;
+            let swipeIndicator = null;
+            let swipeDistance = 0;
+            let swipeReturnTimer;
+            const resetReplySwipe = () => {
+                swipeTouch = null;
+                if (!swipeIndicator) return;
+                const indicator = swipeIndicator;
+                swipeIndicator = null;
+                swipeDistance = 0;
+                indicator.classList.remove('is-ready');
+                setTimeout(() => indicator.remove(), 140);
+                messageElement.classList.add('vg-reply-swipe-return');
+                messageElement.style.removeProperty('translate');
+                swipeReturnTimer = setTimeout(() => messageElement.classList.remove('vg-reply-swipe-return'), 240);
+            };
             let pressTimer = null;
             let longPressTriggered = false;
             let startX = 0, startY = 0;
@@ -11612,6 +11843,7 @@ function getActiveElements() {
             };
 
             const start = (clientX, clientY, target) => {
+                if (target?.closest('.vg-reply-quote')) return;
                 longPressTriggered = false;
                 startX = clientX;
                 startY = clientY;
@@ -11640,15 +11872,59 @@ function getActiveElements() {
             let lastTapX = 0, lastTapY = 0;
 
             messageElement.addEventListener('touchstart', (e) => {
-                if (e.touches.length === 1) start(e.touches[0].clientX, e.touches[0].clientY, e.target);
+                if (e.touches.length !== 1) { clear(); resetReplySwipe(); return; }
+                const touch = e.touches[0];
+                start(touch.clientX, touch.clientY, e.target);
+                if (!e.target.closest('button, a, input, .vg-voice-wave') && vgCanReply(message) && !selectionModeActive) {
+                    swipeTouch = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
+                }
             }, { passive: true });
             messageElement.addEventListener('touchmove', (e) => {
-                if (e.touches.length === 1) move(e.touches[0].clientX, e.touches[0].clientY);
-            }, { passive: true });
+                if (e.touches.length !== 1) { clear(); resetReplySwipe(); return; }
+                const touch = e.touches[0];
+                move(touch.clientX, touch.clientY);
+                if (!swipeTouch || touch.identifier !== swipeTouch.id || longPressTriggered) return;
+                const dx = swipeTouch.x - touch.clientX;
+                const dy = Math.abs(swipeTouch.y - touch.clientY);
+                if (!swipeIndicator && dy > 10 && dy >= dx) { resetReplySwipe(); return; }
+                if (!swipeIndicator && (dx < 12 || dx < dy * 1.3)) return;
+                if (!e.cancelable) { resetReplySwipe(); return; }
+                e.preventDefault();
+                clear();
+                if (!swipeIndicator) {
+                    clearTimeout(swipeReturnTimer);
+                    messageElement.classList.remove('vg-reply-swipe-return');
+                    const rect = messageElement.getBoundingClientRect();
+                    const containerRight = messageElement.closest('.messages-container')?.getBoundingClientRect().right ?? window.innerWidth;
+                    swipeIndicator = document.createElement('span');
+                    swipeIndicator.className = 'vg-reply-swipe-indicator';
+                    swipeIndicator.style.top = `${rect.top + rect.height / 2}px`;
+                    swipeIndicator.style.left = `${containerRight - 37}px`;
+                    swipeIndicator.setAttribute('aria-hidden', 'true');
+                    swipeIndicator.innerHTML = vgReplyArrow;
+                    document.body.appendChild(swipeIndicator);
+                    void swipeIndicator.offsetWidth;
+                }
+                const wasReady = swipeDistance >= 52;
+                swipeDistance = Math.max(0, dx);
+                const ready = swipeDistance >= 52;
+                messageElement.style.translate = `${-Math.min(70, swipeDistance * .82)}px 0`;
+                swipeIndicator.classList.toggle('is-ready', ready);
+                if (ready && !wasReady && navigator.vibrate) navigator.vibrate(10);
+            }, { passive: false });
             messageElement.addEventListener('touchend', (e) => {
                 const wasLongPress = longPressTriggered;
+                const wasReplySwipe = !!swipeIndicator;
+                const shouldReply = swipeDistance >= 52;
                 clear();
-                if (wasLongPress) return;
+                resetReplySwipe();
+                if (wasReplySwipe) {
+                    if (e.cancelable) e.preventDefault();
+                    lastTapTime = 0;
+                    if (shouldReply) vgBeginReply(message);
+                    return;
+                }
+                if (wasLongPress || e.target.closest('.vg-reply-quote')) return;
 
                 const touch = e.changedTouches && e.changedTouches[0];
                 if (!touch) return;
@@ -11666,7 +11942,7 @@ function getActiveElements() {
                     lastTapY = touch.clientY;
                 }
             });
-            messageElement.addEventListener('touchcancel', clear);
+            messageElement.addEventListener('touchcancel', () => { clear(); resetReplySwipe(); });
 
             // Поддержка десктопа (мышь)
             messageElement.addEventListener('mousedown', (e) => start(e.clientX, e.clientY, e.target));
@@ -11677,7 +11953,7 @@ function getActiveElements() {
             // Двойной клик (десктоп) — та же мгновенная реакция 🩵
             messageElement.addEventListener('dblclick', (e) => {
                 e.preventDefault();
-                quickReact(messageElement, message);
+                if (!e.target.closest('.vg-reply-quote')) quickReact(messageElement, message);
             });
 
             messageElement.addEventListener('contextmenu', (e) => {
@@ -11982,6 +12258,19 @@ function getActiveElements() {
         function buildMessageActionMenu(messageElement, message) {
             const menu = document.createElement('div');
             menu.className = 'message-action-menu animate__animated animate__fadeIn';
+
+            if (vgCanReply(message)) {
+                const replyBtn = document.createElement('button');
+                replyBtn.type = 'button';
+                replyBtn.className = 'message-action-item';
+                replyBtn.innerHTML = `<span>Ответить</span><span class="message-action-item-icon">${vgReplyArrow}</span>`;
+                replyBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    vgBeginReply(message);
+                });
+                menu.appendChild(replyBtn);
+                menu.appendChild(Object.assign(document.createElement('div'), { className: 'message-action-divider' }));
+            }
 
             // Кнопка "Скопировать" теперь есть и у фото/альбома с подписью — копируется подпись.
             // У фото без подписи копировать нечего, поэтому кнопка не показывается.
@@ -13273,6 +13562,7 @@ function getActiveElements() {
             const { messageInput, messageInputContainer, sendMessageButton } = getActiveElements();
             if (!messageInput || !messageInputContainer) return;
 
+            vgClearReply(true);
             editingMessage = { id: message.id, chatId: currentChat ? currentChat.id : null, originalContent: message.content };
 
             messageInput.value = message.content || '';
@@ -16140,6 +16430,7 @@ function getActiveElements() {
                 chatTitle.textContent = tempChat.name || 'Новый чат';
             }
             
+            vgClearReply(true);
             currentChat = tempChat;
             currentChatId = tempChat.id;
             
@@ -16499,7 +16790,8 @@ function getActiveElements() {
                         chat_id: chatRef.id,
                         sender_id: userData.platform_user_id,
                         content: msg.content,
-                        client_id: msg.client_id
+                        client_id: msg.client_id,
+                        ...vgReplyPayload(msg)
                     });
                     vgOnMessageSent(msg, chatRef, data);
                     return;
@@ -16543,6 +16835,7 @@ function getActiveElements() {
 
             try {
                 // Мутируем тот же объект (на него ссылаются обработчики долгого нажатия)
+                vgRememberReply(chatRef.id, data.message_id, msg);
                 msg.id = data.message_id;
                 msg.sent_at = data.sent_at || new Date().toISOString();
                 msg.is_read = false;
@@ -16670,7 +16963,8 @@ function getActiveElements() {
                 sent_at: new Date().toISOString(),
                 is_read: false,
                 is_me: true,
-                is_temp: true
+                is_temp: true,
+                ...vgTakeReply(currentChat.id)
             };
 
             currentMessages.push(tempMessage);
@@ -16852,6 +17146,7 @@ async function openChat(chatId) {
 
     stopMessagePolling(); // сразу останавливаем polling предыдущего чата
     cancelEditMode(); // выходим из режима редактирования при смене чата
+    vgClearReply(true);
 
     // Пользователь открыл чат — значит он читает его сообщения прямо сейчас.
     // Закрываем системное push-уведомление(я) этого чата сразу, не дожидаясь
@@ -17729,6 +18024,7 @@ function stopProfileDataPolling() {
             if (appSocket && currentChatId != null) {
                 appSocket.emit('leave_chat', { chat_id: currentChatId });
             }
+            vgClearReply(true);
             currentChatId = null;
             currentChat = null;
             currentMessages = [];
@@ -27290,11 +27586,13 @@ html.vg-viewer-lock .message-box { z-index: 100020 !important; }
             showMessage(`«${name}» больше ${fmtSize(VG_FILE_MAX_BYTES)}`, 'error'); return;
         }
 
+        const reply = vgTakeReply(currentChat.id);
         const tempId = `temp_file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const temp = {
             id: tempId, sender_id: userData.platform_user_id, content: `📎 ${name}`,
             sent_at: new Date().toISOString(), is_read: false, is_me: true, is_temp: true,
-            is_file: true, is_uploading: true, file_name: name, file_size: file.size, file_mime: file.type
+            is_file: true, is_uploading: true, file_name: name, file_size: file.size, file_mime: file.type,
+            ...reply
         };
         fileMem.set(tempId, file);
         currentMessages.push(temp);
@@ -27328,6 +27626,7 @@ html.vg-viewer-lock .message-box { z-index: 100020 !important; }
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
                 body: JSON.stringify({
                     chat_id: chatId, sender_id: userData.platform_user_id, file_name: name,
+                    ...reply,
                     upload: { public_id: up.public_id, version: up.version,
                               signature: up.signature, bytes: up.bytes }
                 })
@@ -27348,6 +27647,7 @@ html.vg-viewer-lock .message-box { z-index: 100020 !important; }
                 return;
             }
 
+            vgRememberReply(chatId, d.message_id, reply);
             // temp -> реальное сообщение (мутируем тот же объект — на него ссылается long-press)
             Object.assign(temp, {
                 id: d.message_id, sent_at: d.sent_at, file_url: d.file_url,
@@ -29418,12 +29718,14 @@ html.vg-viewer-lock .message-box { z-index: 100020 !important; }
         round = !!round;
         const PREVIEW = round ? ROUND_PREVIEW : VOICE_PREVIEW;
 
+        const reply = vgTakeReply(chatRef.id);
         const tempId = `temp_${round ? 'round' : 'voice'}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const temp = {
             id: tempId, sender_id: userData.platform_user_id, content: PREVIEW,
             sent_at: new Date().toISOString(), is_read: false, is_me: true, is_temp: true,
             is_voice: true, is_round: round, is_uploading: true, file_size: blob.size, file_mime: blob.type,
-            voice_duration: duration, voice_waveform: waveform
+            voice_duration: duration, voice_waveform: waveform,
+            ...reply
         };
         if (round && shapeName(shape) !== 'circle') temp.round_shape = shapeName(shape);
         if (round && thumb) roundThumbs.set(tempId, thumb);
@@ -29459,6 +29761,7 @@ html.vg-viewer-lock .message-box { z-index: 100020 !important; }
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
                 body: JSON.stringify({
                     chat_id: chatId, sender_id: userData.platform_user_id,
+                    ...reply,
                     duration: Math.round(duration * 100) / 100, waveform, is_round: round,
                     round_shape: round ? shapeName(shape) : null,
                     upload: { public_id: up.public_id, version: up.version, signature: up.signature, bytes: up.bytes }
@@ -29480,6 +29783,7 @@ html.vg-viewer-lock .message-box { z-index: 100020 !important; }
                 return;
             }
 
+            vgRememberReply(chatId, d.message_id, reply);
             const realId = String(d.message_id);
             Object.assign(temp, {
                 id: d.message_id, sent_at: d.sent_at, file_url: d.file_url,
